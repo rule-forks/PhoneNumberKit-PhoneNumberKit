@@ -7,155 +7,48 @@
 //
 
 import Foundation
+import Google_Libphonenumber
+import Lock
 
 final class RegexManager {
-    public init() {
-        var characterSet = CharacterSet(charactersIn: PhoneNumberConstants.nonBreakingSpace)
-        characterSet.formUnion(.whitespacesAndNewlines)
-        spaceCharacterSet = characterSet
-    }
+    let expressions = Lock<[String: NSRegularExpression]>([:])
+    let digitPatterns = Lock<[String: Google.Libphonenumber.Pattern?]>([:])
+}
 
-    // MARK: Regular expression pool
-
-    var regularExpressionPool = [String: NSRegularExpression]()
-    
-    private let regularExpressionLock = NSLock()
-
-    var spaceCharacterSet: CharacterSet
-
-    // MARK: Regular expression
-
+extension RegexManager {
     func regexWithPattern(_ pattern: String) throws -> NSRegularExpression {
-        regularExpressionLock.lock()
-        defer { regularExpressionLock.unlock() }
-        let cached = regularExpressionPool[pattern]
-
-        if let cached {
-            return cached
-        }
-
         do {
-            let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-            regularExpressionPool[pattern] = regex
-            return regex
+            return try expressions.withLock { pool in
+                if let cached = pool[pattern] { return cached }
+                let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+                pool[pattern] = regex
+                return regex
+            }
         } catch {
             throw PhoneNumberError.generalError
         }
     }
 
-    func regexMatches(_ pattern: String, string: String) throws -> [NSTextCheckingResult] {
-        do {
-            let internalString = string
-            let currentPattern = try regexWithPattern(pattern)
-            let matches = currentPattern.matches(in: internalString)
-            return matches
-        } catch {
-            throw PhoneNumberError.generalError
+    func digitPattern(_ pattern: String) -> Google.Libphonenumber.Pattern? {
+        digitPatterns.withLock { pool in
+            if let cached = pool[pattern] { return cached }
+            let compiled = try? Google.Libphonenumber.Pattern(pattern.replacing(#"\\"#, with: #"[]\"#))
+            pool[pattern] = .some(compiled)
+            return compiled
         }
     }
 
-    func phoneDataDetectorMatch(_ string: String) throws -> NSTextCheckingResult {
-        let fallBackMatches = try regexMatches(PhoneNumberPatterns.validPhoneNumberPattern, string: string)
-        if let firstMatch = fallBackMatches.first {
-            return firstMatch
-        } else {
+    func phoneDataDetectorMatch(_ string: String) throws -> String {
+        let regex = try regexWithPattern(PhoneNumberPatterns.validPhoneNumberPattern)
+        guard let match = regex.firstMatch(in: string, range: string.wholeRange) else {
             throw PhoneNumberError.invalidNumber
         }
+        return string.substring(with: match.range)
     }
 
-    // MARK: Match helpers
-
-    func matchesAtStart(_ pattern: String, string: String) -> Bool {
-        guard
-            let matches = try? regexMatches(pattern, string: string),
-            matches.first(where: { $0.range.location == 0 }) != nil else {
-            return false
-        }
-        return true
-    }
-
-    func stringPositionByRegex(_ pattern: String, string: String) -> Int {
-        do {
-            let matches = try regexMatches(pattern, string: string)
-            if let match = matches.first {
-                return match.range.location
-            }
-            return -1
-        } catch {
-            return -1
-        }
-    }
-
-    func matchesExist(_ pattern: String?, string: String) -> Bool {
-        guard let pattern else {
-            return false
-        }
-        do {
-            let matches = try regexMatches(pattern, string: string)
-            return !matches.isEmpty
-        } catch {
-            return false
-        }
-    }
-
-    func matchesEntirely(_ pattern: String?, string: String) -> Bool {
-        guard var pattern else {
-            return false
-        }
-        pattern = "^(\(pattern))$"
-        return matchesExist(pattern, string: string)
-    }
-
-    func matchedStringByRegex(_ pattern: String, string: String) throws -> [String] {
-        guard let matches = try? regexMatches(pattern, string: string) else {
-            return []
-        }
-        return matches.map { string.substring(with: $0.range) }
-    }
-
-    // MARK: String and replace
-
-    func replaceStringByRegex(_ pattern: String, string: String, template: String = "") -> String {
-        do {
-            var replacementResult = string
-            let regex = try regexWithPattern(pattern)
-            let matches = regex.matches(in: string)
-            if matches.count == 1 {
-                let range = regex.rangeOfFirstMatch(in: string)
-                if range != nil {
-                    replacementResult = regex.stringByReplacingMatches(
-                        in: string,
-                        options: [],
-                        range: range,
-                        withTemplate: template
-                    )
-                }
-                return replacementResult
-            } else if matches.count > 1 {
-                replacementResult = regex.stringByReplacingMatches(in: string, withTemplate: template)
-            }
-            return replacementResult
-        } catch {
-            return string
-        }
-    }
-
-    func replaceFirstStringByRegex(_ pattern: String, string: String, templateString: String) -> String {
-        do {
-            let regex = try regexWithPattern(pattern)
-            let range = regex.rangeOfFirstMatch(in: string)
-            if range != nil {
-                return regex.stringByReplacingMatches(
-                    in: string,
-                    options: [],
-                    range: range,
-                    withTemplate: templateString
-                )
-            }
-            return string
-        } catch {
-            return String()
-        }
+    func matchesExist(_ pattern: String, string: String) -> Bool {
+        guard let regex = try? regexWithPattern(pattern) else { return false }
+        return regex.firstMatch(in: string, range: string.wholeRange) != nil
     }
 
     func stringByReplacingOccurrences(_ string: String, map: [String: String], keepUnmapped: Bool = false) -> String {
@@ -169,35 +62,5 @@ final class RegexManager {
             }
         }
         return targetString
-    }
-
-    // MARK: Validations
-
-    func hasValue(_ value: String?) -> Bool {
-        if let valueString = value {
-            if valueString.trimmingCharacters(in: spaceCharacterSet).isEmpty {
-                return false
-            }
-            return true
-        } else {
-            return false
-        }
-    }
-
-    func testStringLengthAgainstPattern(_ pattern: String, string: String) -> Bool {
-        if matchesEntirely(pattern, string: string) {
-            return true
-        } else {
-            return false
-        }
-    }
-}
-
-// MARK: Extensions
-
-extension String {
-    func substring(with range: NSRange) -> String {
-        let nsString = self as NSString
-        return nsString.substring(with: range)
     }
 }

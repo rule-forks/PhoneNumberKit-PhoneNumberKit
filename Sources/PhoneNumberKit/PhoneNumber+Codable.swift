@@ -6,89 +6,68 @@
 //  Copyright © 2021 Roy Marmelstein. All rights reserved.
 //
 
-import Foundation
+public import Foundation
 
-/// The strategy used to decode a ``PhoneNumber`` value.
 public enum PhoneNumberDecodingStrategy {
-    /// Decode ``PhoneNumber`` properties as key-value pairs. This is the default strategy.
     case properties
-    /// Decode ``PhoneNumber`` as a E164 formatted string.
     case e164
-    /// The default ``PhoneNumber`` encoding strategy.
-    public static var `default` = properties
 }
 
-/// The strategy used to encode a ``PhoneNumber`` value.
 public enum PhoneNumberEncodingStrategy {
-    /// Encode ``PhoneNumber`` properties as key-value pairs. This is the default strategy.
     case properties
-    /// Encode ``PhoneNumber`` as a E164 formatted string.
     case e164
-    /// The default ``PhoneNumber`` encoding strategy.
-    public static var `default` = properties
 }
 
-/// A closure that returns a ``PhoneNumberUtility`` instance.
-///
-/// Used for customizing phone number parsing and formatting behavior during encoding and decoding.
 public typealias PhoneNumberUtilityProvider = () -> PhoneNumberUtility
 
 public enum PhoneNumberDecodingUtils {
-    /// The default ``PhoneNumberUtility`` instance used for parsing when decoding, if needed.
-    public static var defaultUtility: PhoneNumberUtilityProvider = { .init() }
 }
 
 public enum PhoneNumberEncodingUtils {
-    /// The default ``PhoneNumberUtility`` instance used for formatting when encoding, if needed.
-    public static var defaultUtility: PhoneNumberUtilityProvider = { .init() }
 }
 
-public extension JSONDecoder {
-    /// The strategy used to decode a ``PhoneNumber`` value.
-    var phoneNumberDecodingStrategy: PhoneNumberDecodingStrategy {
+extension JSONDecoder {
+    public var phoneNumberDecodingStrategy: PhoneNumberDecodingStrategy {
         get {
             return userInfo[.phoneNumberDecodingStrategy] as? PhoneNumberDecodingStrategy ?? .default
         }
         set {
-            userInfo[.phoneNumberDecodingStrategy] = newValue
+            userInfo[.phoneNumberDecodingStrategy] = uncheckedSendable(newValue)
         }
     }
 
-    /// The ``PhoneNumberUtility`` instance used for parsing when decoding, if needed.
-    var phoneNumberUtility: PhoneNumberUtilityProvider {
+    public var phoneNumberUtility: PhoneNumberUtilityProvider {
         get {
             return userInfo[.phoneNumberUtility] as? PhoneNumberUtilityProvider ?? PhoneNumberDecodingUtils.defaultUtility
         }
         set {
-            userInfo[.phoneNumberUtility] = newValue
+            userInfo[.phoneNumberUtility] = uncheckedSendable(newValue)
         }
     }
 }
 
-public extension JSONEncoder {
-    /// The strategy used to encode a ``PhoneNumber`` value.
-    var phoneNumberEncodingStrategy: PhoneNumberEncodingStrategy {
+extension JSONEncoder {
+    public var phoneNumberEncodingStrategy: PhoneNumberEncodingStrategy {
         get {
             return userInfo[.phoneNumberEncodingStrategy] as? PhoneNumberEncodingStrategy ?? .default
         }
         set {
-            userInfo[.phoneNumberEncodingStrategy] = newValue
+            userInfo[.phoneNumberEncodingStrategy] = uncheckedSendable(newValue)
         }
     }
 
-    /// The ``PhoneNumberUtility`` instance used for formatting when encoding, if needed.
-    var phoneNumberUtility: PhoneNumberUtilityProvider {
+    public var phoneNumberUtility: PhoneNumberUtilityProvider {
         get {
             return userInfo[.phoneNumberUtility] as? PhoneNumberUtilityProvider ?? PhoneNumberEncodingUtils.defaultUtility
         }
         set {
-            userInfo[.phoneNumberUtility] = newValue
+            userInfo[.phoneNumberUtility] = uncheckedSendable(newValue)
         }
     }
 }
 
 extension PhoneNumber: Codable {
-    public init(from decoder: Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let strategy = decoder.userInfo[.phoneNumberDecodingStrategy] as? PhoneNumberDecodingStrategy ?? .default
         switch strategy {
         case .properties:
@@ -102,6 +81,7 @@ extension PhoneNumber: Codable {
                 type: container.decode(PhoneNumberType.self, forKey: .type),
                 regionID: container.decodeIfPresent(String.self, forKey: .regionID)
             )
+
         case .e164:
             let container = try decoder.singleValueContainer()
             let e164String = try container.decode(String.self)
@@ -110,7 +90,7 @@ extension PhoneNumber: Codable {
         }
     }
 
-    public func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         let strategy = encoder.userInfo[.phoneNumberEncodingStrategy] as? PhoneNumberEncodingStrategy ?? .default
         switch strategy {
         case .properties:
@@ -122,6 +102,7 @@ extension PhoneNumber: Codable {
             try container.encode(numberExtension, forKey: .numberExtension)
             try container.encode(type, forKey: .type)
             try container.encode(regionID, forKey: .regionID)
+
         case .e164:
             var container = encoder.singleValueContainer()
             let utility = encoder.userInfo[.phoneNumberUtility] as? PhoneNumberUtilityProvider ?? PhoneNumberEncodingUtils.defaultUtility
@@ -141,34 +122,52 @@ extension PhoneNumber: Codable {
     }
 }
 
-public extension CodingUserInfoKey {
-    /// A key used to specify the decoding strategy for ``PhoneNumber`` values.
-    ///
-    /// Use this key in a decoder’s `userInfo` dictionary to determine how a ``PhoneNumber`` should be decoded.
-    /// This enables contextual, user-defined decoding strategies when decoding from formats like JSON.
-    ///
-    /// The associated value should be of type ``PhoneNumberDecodingStrategy``.
-    ///
-    /// Supported by types such as `JSONDecoder`, and any custom decoder that provides a `userInfo` dictionary.
-    static let phoneNumberDecodingStrategy = Self(rawValue: "com.roymarmelstein.PhoneNumberKit.decoding-strategy")!
+extension CodingUserInfoKey {
+    public static let phoneNumberDecodingStrategy = key("com.roymarmelstein.PhoneNumberKit.decoding-strategy")
 
-    /// A key used to specify the encoding strategy for ``PhoneNumber`` values.
-    ///
-    /// Use this key in an encoder’s `userInfo` dictionary to determine how a ``PhoneNumber`` should be encoded.
-    /// This allows for customization of the output format (e.g., dictionary vs. E164 string).
-    ///
-    /// The associated value should be of type ``PhoneNumberEncodingStrategy``.
-    ///
-    /// Supported by types such as `JSONEncoder`, and any custom encoder that provides a `userInfo` dictionary.
-    static let phoneNumberEncodingStrategy = Self(rawValue: "com.roymarmelstein.PhoneNumberKit.encoding-strategy")!
+    public static let phoneNumberEncodingStrategy = key("com.roymarmelstein.PhoneNumberKit.encoding-strategy")
 
-    /// A key used to provide a custom ``PhoneNumberUtility`` instance for encoding and decoding ``PhoneNumber`` values.
-    ///
-    /// Use this key in an encoder or decoder’s `userInfo` dictionary to override the default behavior for parsing
-    /// and formatting phone numbers. This enables dependency injection of shared or preconfigured utility instances.
-    ///
-    /// The associated value should be of type ``PhoneNumberUtilityProvider``.
-    ///
-    /// Supported by types such as `JSONDecoder` and `JSONEncoder`, or any encoder/decoder that supports contextual configuration via `userInfo`.
-    static let phoneNumberUtility = Self(rawValue: "com.roymarmelstein.PhoneNumberKit.instance")!
+    public static let phoneNumberUtility = key("com.roymarmelstein.PhoneNumberKit.instance")
+}
+
+extension CodingUserInfoKey {
+    static func key(_ name: String) -> Self {
+        guard let key = Self(rawValue: name) else { preconditionFailure("Every text is a key") }
+        return key
+    }
+}
+
+func uncheckedSendable(_ value: Any) -> any Sendable {
+    // SAFETY: a marker protocol adds nothing to the value's layout; the coder only hands the setting back, as in the original.
+    unsafe unsafeBitCast(value as Any, to: (any Sendable).self)
+}
+
+extension PhoneNumberDecodingStrategy {
+
+    public static var `default`: Self {
+        get { unsafe Settings.decoding }
+        set { unsafe Settings.decoding = newValue }
+    }
+}
+
+extension PhoneNumberEncodingStrategy {
+
+    public static var `default`: Self {
+        get { unsafe Settings.encoding }
+        set { unsafe Settings.encoding = newValue }
+    }
+}
+
+extension PhoneNumberDecodingUtils {
+    public static var defaultUtility: PhoneNumberUtilityProvider {
+        get { unsafe Settings.decodingUtility }
+        set { unsafe Settings.decodingUtility = newValue }
+    }
+}
+
+extension PhoneNumberEncodingUtils {
+    public static var defaultUtility: PhoneNumberUtilityProvider {
+        get { unsafe Settings.encodingUtility }
+        set { unsafe Settings.encodingUtility = newValue }
+    }
 }

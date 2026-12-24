@@ -9,86 +9,48 @@
 import Foundation
 
 final class MetadataManager {
-    private(set) var territories = [MetadataTerritory]()
+    let territories: [MetadataTerritory]
+    let territoriesByCode: [UInt64: [MetadataTerritory]]
+    let territoriesByCountry: [String: MetadataTerritory]
 
-    private var territoriesByCode = [UInt64: [MetadataTerritory]]()
-    private var mainTerritoryByCode = [UInt64: MetadataTerritory]()
-    private var territoriesByCountry = [String: MetadataTerritory]()
-
-    // MARK: Lifecycle
-
-    /// Private init populates metadata territories and the two hashed dictionaries for faster lookup.
-    ///
-    /// - Parameter metadataCallback: a closure that returns metadata as JSON Data.
-    public init(metadataCallback: MetadataCallback) {
-        self.territories = self.populateTerritories(metadataCallback: metadataCallback)
-        for item in self.territories {
-            var currentTerritories: [MetadataTerritory] = self.territoriesByCode[item.countryCode] ?? [MetadataTerritory]()
-            // In the case of multiple countries sharing a calling code, such as the NANPA countries,
-            // the one indicated with "isMainCountryForCode" in the metadata should be first.
+    init(metadataCallback: MetadataCallback) {
+        let territories = Self.populateTerritories(metadataCallback: metadataCallback)
+        var byCode: [UInt64: [MetadataTerritory]] = [:]
+        var byCountry: [String: MetadataTerritory] = [:]
+        for item in territories {
             if item.mainCountryForCode {
-                currentTerritories.insert(item, at: 0)
+                byCode[item.countryCode, default: []].insert(item, at: 0)
             } else {
-                currentTerritories.append(item)
+                byCode[item.countryCode, default: []].append(item)
             }
-            self.territoriesByCode[item.countryCode] = currentTerritories
-            if self.mainTerritoryByCode[item.countryCode] == nil || item.mainCountryForCode == true {
-                self.mainTerritoryByCode[item.countryCode] = item
-            }
-            self.territoriesByCountry[item.codeID] = item
+            byCountry[item.codeID] = item
         }
+        self.territories = territories
+        self.territoriesByCode = byCode
+        self.territoriesByCountry = byCountry
     }
+}
 
-    deinit {
-        territories.removeAll()
-        territoriesByCode.removeAll()
-        territoriesByCountry.removeAll()
-    }
-
-    /// Populates the metadata from a metadataCallback.
-    ///
-    /// - Parameter metadataCallback: a closure that returns metadata as JSON Data.
-    /// - Returns: array of MetadataTerritory objects
-    private func populateTerritories(metadataCallback: MetadataCallback) -> [MetadataTerritory] {
-        var territoryArray = [MetadataTerritory]()
+extension MetadataManager {
+    static func populateTerritories(metadataCallback: MetadataCallback) -> [MetadataTerritory] {
         do {
-            let jsonData: Data? = try metadataCallback()
-            let jsonDecoder = JSONDecoder()
-            if let jsonData = jsonData, let metadata: PhoneNumberMetadata = try? jsonDecoder.decode(PhoneNumberMetadata.self, from: jsonData) {
-                territoryArray = metadata.territories
-            }
+            guard let jsonData = try metadataCallback() else { return [] }
+            return (try? JSONDecoder().decode(PhoneNumberMetadata.self, from: jsonData))?.territories ?? []
         } catch {
             debugPrint("ERROR: Unable to load PhoneNumberMetadata.json resource: \(error.localizedDescription)")
+            return []
         }
-        return territoryArray
     }
 
-    // MARK: Filters
-
-    /// Get an array of MetadataTerritory objects corresponding to a given country code.
-    ///
-    /// - parameter code:  international country code (e.g 44 for the UK).
-    ///
-    /// - returns: optional array of MetadataTerritory objects.
     func filterTerritories(byCode code: UInt64) -> [MetadataTerritory]? {
-        return self.territoriesByCode[code]
+        territoriesByCode[code]
     }
 
-    /// Get the MetadataTerritory objects for an ISO 3166 compliant region code.
-    ///
-    /// - parameter country: ISO 3166 compliant region code (e.g "GB" for the UK).
-    ///
-    /// - returns: A MetadataTerritory object.
     func filterTerritories(byCountry country: String) -> MetadataTerritory? {
-        return self.territoriesByCountry[country.uppercased()]
+        territoriesByCountry[country.uppercased()]
     }
 
-    /// Get the main MetadataTerritory objects for a given country code.
-    ///
-    /// - parameter code: An international country code (e.g 1 for the US).
-    ///
-    /// - returns: A MetadataTerritory object.
     func mainTerritory(forCode code: UInt64) -> MetadataTerritory? {
-        return self.mainTerritoryByCode[code]
+        territoriesByCode[code]?.first
     }
 }

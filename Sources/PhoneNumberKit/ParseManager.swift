@@ -8,298 +8,180 @@
 
 import Foundation
 
-/// Manager for parsing flow.
-final class ParseManager {
-    weak var metadataManager: MetadataManager?
+struct ParseManager {
+    let metadataManager: MetadataManager
     let parser: PhoneNumberParser
-    weak var regexManager: RegexManager?
+    let regexManager: RegexManager
 
     init(metadataManager: MetadataManager, regexManager: RegexManager) {
         self.metadataManager = metadataManager
         self.parser = PhoneNumberParser(regex: regexManager, metadata: metadataManager)
         self.regexManager = regexManager
     }
+}
 
-    /// Parse a string into a phone number object with a custom region. Can throw.
-    /// - Parameter numberString: String to be parsed to phone number struct.
-    /// - Parameter region: ISO 3166 compliant region code.
-    /// - parameter ignoreType:   Avoids number type checking for faster performance.
-    func parse(_ numberString: String, withRegion region: String, ignoreType: Bool, ignorePrefixValidation: Bool = false) throws -> PhoneNumber {
-        guard let metadataManager = metadataManager, let regexManager = regexManager else { throw PhoneNumberError.generalError }
-        guard numberString.count <= PhoneNumberConstants.maxInputStringLength else { throw PhoneNumberError.tooLong }
-
-        // STEP 1: Normalize region code
-        // Ensure region is uppercase to match metadata keys (e.g., "us" -> "US")
-        let region = region.uppercased()
-        
-        // STEP 2: Extract and normalize the phone number
-        // Find the actual phone number within the input string using data detector
-        var nationalNumber = numberString
-        let match = try regexManager.phoneDataDetectorMatch(numberString)
-        let matchedNumber = nationalNumber.substring(with: match.range)
-        
-        // Normalize digits by replacing Arabic and Persian numerals with standard digits
-        // while keeping other characters unchanged for further processing
-        nationalNumber = regexManager.stringByReplacingOccurrences(matchedNumber, map: PhoneNumberPatterns.allNormalizationMappings, keepUnmapped: true)
-
-        // STEP 3: Handle phone number extensions
-        // Extract and normalize any extension (e.g., "ext 123", "x123") from the number
+extension ParseManager {
+    struct Attempt {
+        var nationalNumber: String
+        var countryCode: UInt64
+        var numberString: String
         var numberExtension: String?
-        if let rawExtension = parser.stripExtension(&nationalNumber) {
-            numberExtension = self.parser.normalizePhoneNumber(rawExtension)
-        }
-        
-        // STEP 4: Extract country code from the number
-        // Get metadata for the specified region and attempt to extract country code
-        guard var regionMetadata = metadataManager.filterTerritories(byCountry: region) else {
+        var ignoreType: Bool
+        var ignorePrefixValidation: Bool
+    }
+
+    func parse(
+        _ numberString: String,
+        withRegion region: String,
+        ignoreType: Bool,
+        ignorePrefixValidation: Bool = false
+    ) throws -> PhoneNumber {
+        guard numberString.count <= PhoneNumberConstants.maxInputStringLength else { throw PhoneNumberError.tooLong }
+        var nationalNumber = regexManager.stringByReplacingOccurrences(
+            try regexManager.phoneDataDetectorMatch(numberString),
+            map: PhoneNumberPatterns.allNormalizationMappings,
+            keepUnmapped: true
+        )
+        let numberExtension = parser.stripExtension(&nationalNumber).map(parser.normalizePhoneNumber)
+        guard let home = metadataManager.filterTerritories(byCountry: region) else {
             throw PhoneNumberError.invalidCountryCode
         }
-        
-        let countryCode: UInt64
-        do {
-            // Try to extract country code normally
-            countryCode = try self.parser.extractCountryCode(nationalNumber, nationalNumber: &nationalNumber, metadata: regionMetadata)
-        } catch {
-            // Fallback: Remove any leading plus signs and try again
-            // This handles cases where the number has formatting like "+1" but extraction failed
-            let plusRemovedNumberString = regexManager.replaceStringByRegex(PhoneNumberPatterns.leadingPlusCharsPattern, string: nationalNumber as String)
-            countryCode = try self.parser.extractCountryCode(plusRemovedNumberString, nationalNumber: &nationalNumber, metadata: regionMetadata)
-        }
 
-        // STEP 5: Final number normalization and validation
-        // Normalize the remaining national number (remove spaces, dashes, etc.)
-        nationalNumber = self.parser.normalizePhoneNumber(nationalNumber)
-        
-        // Handle special case where no country code was extracted (countryCode == 0)
+        let countryCode = try extractCountryCode(&nationalNumber, metadata: home)
+        let attempt = Attempt(
+            nationalNumber: parser.normalizePhoneNumber(nationalNumber),
+            countryCode: countryCode == 0 ? home.countryCode : countryCode,
+            numberString: numberString,
+            numberExtension: numberExtension,
+            ignoreType: ignoreType,
+            ignorePrefixValidation: ignorePrefixValidation
+        )
+        var metadata = home
         if countryCode == 0 {
-            // Check if the number incorrectly includes the country code as part of the national number
-            if nationalNumber.hasPrefix(String(regionMetadata.countryCode)) {
-                let potentialNationalNumber = String(nationalNumber.dropFirst(String(regionMetadata.countryCode).count))
-                
-                // Only strip the leading country code when removing it produces a valid NSN AND the
-                // as-supplied NSN does not already match — otherwise we'd incorrectly drop legitimate
-                // leading digits that happen to coincide with the region's calling code.
-                if let generalNumberDesc = regionMetadata.generalDesc,
-                   regexManager.hasValue(generalNumberDesc.nationalNumberPattern),
-                   parser.isNumberMatchingDesc(potentialNationalNumber, numberDesc: generalNumberDesc),
-                   !parser.isNumberMatchingDesc(nationalNumber, numberDesc: generalNumberDesc) {
-                    
-                    // Attempt to create a valid phone number with the corrected national number
-                    let correctedNumberString = potentialNationalNumber
-                    if let result = try validPhoneNumber(from: potentialNationalNumber, using: regionMetadata, countryCode: regionMetadata.countryCode, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: correctedNumberString, numberExtension: numberExtension) {
-                        return result
-                    }
-                }
+            if let national = withoutRepeatedCountryCode(attempt.nationalNumber, metadata: home) {
+                var corrected = attempt
+                corrected.nationalNumber = national
+                corrected.numberString = national
+                if let result = try validPhoneNumber(corrected, using: home) { return result }
             }
-
-            // Last attempt: try to parse the number as-is with the region's default country code
-            if let result = try validPhoneNumber(from: nationalNumber, using: regionMetadata, countryCode: regionMetadata.countryCode, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: numberString, numberExtension: numberExtension) {
-                return result
-            }
-
-            // Final fallback for countryCode == 0: try all territories with the same country code as the region
-            // This handles cases where a number from one NANP territory (e.g., US) is parsed with another NANP region (e.g., AS, PR)
-            return try tryTerritoriesWithCode(regionMetadata.countryCode, nationalNumber: nationalNumber, excludingRegion: regionMetadata.codeID, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: numberString, numberExtension: numberExtension)
+        } else if countryCode != home.countryCode, let main = metadataManager.mainTerritory(forCode: countryCode) {
+            metadata = main
         }
-
-        // STEP 6: Update metadata if extracted country code differs from region's default
-        // This handles cases where the number contains a country code different from the region parameter
-        // For example: parsing a US number (+1) while specifying region as "CA" (Canada, also +1)
-        if countryCode != regionMetadata.countryCode, let countryMetadata = metadataManager.mainTerritory(forCode: countryCode) {
-            regionMetadata = countryMetadata
-        }
-
-        // Attempt to create a valid phone number with the extracted country code
-        if let result = try validPhoneNumber(from: nationalNumber, using: regionMetadata, countryCode: countryCode, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: numberString, numberExtension: numberExtension) {
-            return result
-        }
-
-        // STEP 7: Final fallback - try all territories with the same country code
-        // Some country codes are shared by multiple territories (e.g., +1 for US, CA, etc.)
-        // Try each territory's metadata to see if the number is valid in any of them
-        return try tryTerritoriesWithCode(countryCode, nationalNumber: nationalNumber, excludingRegion: regionMetadata.codeID, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: numberString, numberExtension: numberExtension)
+        if let result = try validPhoneNumber(attempt, using: metadata) { return result }
+        return try tryTerritories(attempt, excludingRegion: metadata.codeID)
     }
 
-    // Parse task
+    func extractCountryCode(_ nationalNumber: inout String, metadata: MetadataTerritory) throws -> UInt64 {
+        do {
+            return try parser.extractCountryCode(nationalNumber, nationalNumber: &nationalNumber, metadata: metadata)
+        } catch {
+            let withoutPlus = nationalNumber.withoutLeadingPlus
+            return try parser.extractCountryCode(withoutPlus, nationalNumber: &nationalNumber, metadata: metadata)
+        }
+    }
 
-    /// Fastest way to parse an array of phone numbers. Uses custom region code.
-    /// - Parameter numberStrings: An array of raw number strings.
-    /// - Parameter region: ISO 3166 compliant region code.
-    /// - parameter ignoreType: Avoids number type checking for faster performance.
-    /// - Returns: An array of valid PhoneNumber objects.
-    func parseMultiple(_ numberStrings: [String], withRegion region: String, ignoreType: Bool, shouldReturnFailedEmptyNumbers: Bool = false, ignorePrefixValidation: Bool = false) -> [PhoneNumber] {
-        var hasError = false
+    func withoutRepeatedCountryCode(_ nationalNumber: String, metadata: MetadataTerritory) -> String? {
+        let code = String(metadata.countryCode)
+        guard nationalNumber.hasPrefix(code), let general = metadata.generalDesc,
+            general.nationalNumberPattern?.hasValue == true
+        else { return nil }
+        let rest = String(nationalNumber.dropFirst(code.count))
+        guard parser.isNumberMatchingDesc(rest, numberDesc: general),
+            !parser.isNumberMatchingDesc(nationalNumber, numberDesc: general)
+        else { return nil }
+        return rest
+    }
 
-        let results = numberStrings.enumerated().map { index, numberString -> PhoneNumber in
+    func parseMultiple(
+        _ numberStrings: [String],
+        withRegion region: String,
+        ignoreType: Bool,
+        shouldReturnFailedEmptyNumbers: Bool = false,
+        ignorePrefixValidation: Bool = false
+    ) -> [PhoneNumber] {
+        numberStrings.compactMap { numberString in
             do {
-                return try self.parse(numberString, withRegion: region, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation)
+                return try parse(
+                    numberString,
+                    withRegion: region,
+                    ignoreType: ignoreType,
+                    ignorePrefixValidation: ignorePrefixValidation
+                )
             } catch {
-                hasError = true
-                return PhoneNumber.notPhoneNumber()
+                return shouldReturnFailedEmptyNumbers ? .notPhoneNumber() : nil
             }
         }
-
-        if hasError && !shouldReturnFailedEmptyNumbers {
-            return results.filter { $0.type != .notParsed }
-        }
-
-        return results
     }
 
-    /// Get correct ISO 3166 compliant region code for a number.
-    ///
-    /// - Parameters:
-    ///   - nationalNumber: national number.
-    ///   - countryCode: country code.
-    ///   - leadingZero: whether or not the number has a leading zero.
-    /// - Returns: ISO 3166 compliant region code.
     func getRegionCode(of nationalNumber: UInt64, countryCode: UInt64, leadingZero: Bool) -> String? {
-        guard let regexManager = regexManager, let metadataManager = metadataManager, let regions = metadataManager.filterTerritories(byCode: countryCode) else { return nil }
-
-        if regions.count == 1 {
-            return regions[0].codeID
-        }
-
-        let nationalNumberString = String(nationalNumber)
-        for region in regions {
-            if let leadingDigits = region.leadingDigits {
-                if regexManager.matchesAtStart(leadingDigits, string: nationalNumberString) {
-                    return region.codeID
-                }
+        guard let regions = metadataManager.filterTerritories(byCode: countryCode) else { return nil }
+        if regions.count == 1 { return regions[0].codeID }
+        let number = String(nationalNumber)
+        return regions.first { region in
+            if let leadingDigits = region.leadingDigits, regexManager.prefix(leadingDigits, of: number) != nil {
+                return true
             }
-            if leadingZero, self.parser.checkNumberType("0" + nationalNumberString, metadata: region) != .unknown {
-                return region.codeID
-            }
-            if self.parser.checkNumberType(nationalNumberString, metadata: region) != .unknown {
-                return region.codeID
-            }
-        }
-        return nil
+            if leadingZero, parser.checkNumberType("0" + number, metadata: region) != .unknown { return true }
+            return parser.checkNumberType(number, metadata: region) != .unknown
+        }?.codeID
     }
 
-    // MARK: Internal methods
-
-    /// Try all territories with the same country code to find a valid interpretation of the number
-    /// - Parameters:
-    ///   - countryCode: The country code to search territories for
-    ///   - nationalNumber: The national number to validate
-    ///   - excludingRegion: The region ID to exclude from the search
-    ///   - ignoreType: Whether to skip type checking
-    ///   - numberString: The original number string
-    ///   - numberExtension: Optional extension
-    /// - Returns: A valid PhoneNumber if exactly one interpretation is found
-    /// - Throws: invalidNumber if no valid interpretation found, ambiguousNumber if multiple interpretations found
-    private func tryTerritoriesWithCode(_ countryCode: UInt64, nationalNumber: String, excludingRegion: String, ignoreType: Bool, ignorePrefixValidation: Bool, numberString: String, numberExtension: String?) throws -> PhoneNumber {
-        guard let metadataManager = metadataManager else { throw PhoneNumberError.generalError }
-
-        var possibleResults: Set<PhoneNumber> = []
-        if let metadataList = metadataManager.filterTerritories(byCode: countryCode) {
-            for metadata in metadataList where excludingRegion != metadata.codeID {
-                if let result = try validPhoneNumber(from: nationalNumber, using: metadata, countryCode: countryCode, ignoreType: ignoreType, ignorePrefixValidation: ignorePrefixValidation, numberString: numberString, numberExtension: numberExtension) {
-                    possibleResults.insert(result)
-                }
-            }
+    func tryTerritories(_ attempt: Attempt, excludingRegion: String) throws -> PhoneNumber {
+        var results: Set<PhoneNumber> = []
+        for metadata in metadataManager.filterTerritories(byCode: attempt.countryCode) ?? []
+        where metadata.codeID != excludingRegion {
+            if let result = try validPhoneNumber(attempt, using: metadata) { results.insert(result) }
         }
-
-        // Return results based on how many valid interpretations were found
-        switch possibleResults.count {
-        case 0:
-            // No valid interpretation found
-            throw PhoneNumberError.invalidNumber
-        case 1:
-            // Exactly one valid interpretation - return it
-            return possibleResults.first!
-        default:
-            // Multiple valid interpretations - ambiguous number
-            throw PhoneNumberError.ambiguousNumber(phoneNumbers: possibleResults)
-        }
+        guard let result = results.first else { throw PhoneNumberError.invalidNumber }
+        guard results.count == 1 else { throw PhoneNumberError.ambiguousNumber(phoneNumbers: results) }
+        return result
     }
 
-    /// Creates a valid phone number given a specifc region metadata, used internally by the parse function
-    private func validPhoneNumber(from nationalNumber: String, using regionMetadata: MetadataTerritory, countryCode: UInt64, ignoreType: Bool, ignorePrefixValidation: Bool, numberString: String, numberExtension: String?) throws -> PhoneNumber? {
-        guard let metadataManager = metadataManager, let regexManager = regexManager else { throw PhoneNumberError.generalError }
-
-        var nationalNumber = nationalNumber
-        var regionMetadata = regionMetadata
-
-        // National Prefix Strip (1)
-        self.parser.stripNationalPrefix(&nationalNumber, metadata: regionMetadata)
-
-        // Test number against general number description for correct metadata (2)
-        if ignorePrefixValidation {
-            guard isPossibleNumber(nationalNumber, using: regionMetadata) else {
-                return nil
-            }
-        } else {
-            if let generalNumberDesc = regionMetadata.generalDesc,
-               regexManager.hasValue(generalNumberDesc.nationalNumberPattern) == false || parser.isNumberMatchingDesc(nationalNumber, numberDesc: generalNumberDesc) == false {
-                return nil
-            }
+    func validPhoneNumber(_ attempt: Attempt, using metadata: MetadataTerritory) throws -> PhoneNumber? {
+        var nationalNumber = attempt.nationalNumber
+        parser.stripNationalPrefix(&nationalNumber, metadata: metadata)
+        if attempt.ignorePrefixValidation {
+            guard isPossibleNumber(nationalNumber, using: metadata) else { return nil }
+        } else if let general = metadata.generalDesc {
+            guard general.nationalNumberPattern?.hasValue == true,
+                parser.isNumberMatchingDesc(nationalNumber, numberDesc: general)
+            else { return nil }
         }
+        guard let value = UInt64(nationalNumber) else { throw PhoneNumberError.invalidNumber }
 
-        // Finalize remaining parameters and create phone number object (3)
         let leadingZero = nationalNumber.hasPrefix("0")
-        guard let finalNationalNumber = UInt64(nationalNumber) else {
-            throw PhoneNumberError.invalidNumber
-        }
-
-        // Check if the number if of a known type (4)
+        var region = metadata
         var type: PhoneNumberType = .unknown
-        if ignoreType == false && ignorePrefixValidation == false {
-            if let regionCode = getRegionCode(of: finalNationalNumber, countryCode: countryCode, leadingZero: leadingZero), let foundMetadata = metadataManager.filterTerritories(byCountry: regionCode) {
-                regionMetadata = foundMetadata
+        if !attempt.ignoreType, !attempt.ignorePrefixValidation {
+            if let code = getRegionCode(of: value, countryCode: attempt.countryCode, leadingZero: leadingZero),
+                let found = metadataManager.filterTerritories(byCountry: code)
+            {
+                region = found
             }
-            type = self.parser.checkNumberType(String(nationalNumber), metadata: regionMetadata, leadingZero: leadingZero)
-            if type == .unknown {
-                throw PhoneNumberError.invalidNumber
-            }
+            type = parser.checkNumberType(nationalNumber, metadata: region, leadingZero: leadingZero)
+            guard type != .unknown else { throw PhoneNumberError.invalidNumber }
         }
-
-        return PhoneNumber(numberString: numberString, countryCode: countryCode, leadingZero: leadingZero, nationalNumber: finalNationalNumber, numberExtension: numberExtension, type: type, regionID: regionMetadata.codeID)
+        return PhoneNumber(
+            numberString: attempt.numberString,
+            countryCode: attempt.countryCode,
+            leadingZero: leadingZero,
+            nationalNumber: value,
+            numberExtension: attempt.numberExtension,
+            type: type,
+            regionID: region.codeID
+        )
     }
 
-    private func isPossibleNumber(_ nationalNumber: String, using regionMetadata: MetadataTerritory) -> Bool {
-        if let possibleNumberPattern = regionMetadata.generalDesc?.possibleNumberPattern {
-            return regexManager?.testStringLengthAgainstPattern(possibleNumberPattern, string: nationalNumber) == true
+    func isPossibleNumber(_ nationalNumber: String, using metadata: MetadataTerritory) -> Bool {
+        if let pattern = metadata.generalDesc?.possibleNumberPattern {
+            return regexManager.matchesEntirely(pattern, string: nationalNumber)
         }
-
-        let possibleLengths = [
-            regionMetadata.fixedLine,
-            regionMetadata.mobile,
-            regionMetadata.pager,
-            regionMetadata.personalNumber,
-            regionMetadata.premiumRate,
-            regionMetadata.sharedCost,
-            regionMetadata.tollFree,
-            regionMetadata.voicemail,
-            regionMetadata.voip,
-            regionMetadata.uan
-        ].flatMap { parsePossibleLengths($0?.possibleLengths?.national) }
-
-        return Set(possibleLengths).contains(nationalNumber.count)
-    }
-
-    private func parsePossibleLengths(_ lengths: String?) -> [Int] {
-        guard let lengths else {
-            return []
+        let kinds = [
+            metadata.fixedLine, metadata.mobile, metadata.pager, metadata.personalNumber, metadata.premiumRate,
+            metadata.sharedCost, metadata.tollFree, metadata.voicemail, metadata.voip, metadata.uan,
+        ]
+        return kinds.contains { kind in
+            MetadataPossibleLengths.lengths(kind?.possibleLengths?.national).contains(nationalNumber.count)
         }
-
-        return lengths.components(separatedBy: ",").flatMap(parseLengthComponent)
-    }
-
-    private func parseLengthComponent(_ component: String) -> [Int] {
-        if let length = Int(component) {
-            return [length]
-        }
-
-        let trimmedComponent = component.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        let rangeLimits = trimmedComponent.components(separatedBy: "-").compactMap { Int($0) }
-        guard rangeLimits.count == 2,
-              let rangeStart = rangeLimits.first,
-              let rangeEnd = rangeLimits.last else {
-            return []
-        }
-
-        return Array(rangeStart...rangeEnd)
     }
 }
