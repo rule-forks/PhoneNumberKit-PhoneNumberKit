@@ -127,7 +127,7 @@ extension PhoneNumberUtility {
     }
 
     public func metadata(for country: String) -> MetadataTerritory? {
-        metadataManager.filterTerritories(byCountry: country)
+        metadataManager.filterTerritories(byCountry: .init(matching: country))
     }
 
     public func metadata(forCode countryCode: UInt64) -> [MetadataTerritory]? {

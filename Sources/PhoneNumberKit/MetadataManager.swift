@@ -11,19 +11,19 @@ import Foundation
 final class MetadataManager {
     let territories: [MetadataTerritory]
     let territoriesByCode: [UInt64: [MetadataTerritory]]
-    let territoriesByCountry: [String: MetadataTerritory]
+    let territoriesByCountry: [MetadataTerritory.Identifier: MetadataTerritory]
 
     init(metadataCallback: MetadataCallback) {
         let territories = Self.populateTerritories(metadataCallback: metadataCallback)
         var byCode: [UInt64: [MetadataTerritory]] = [:]
-        var byCountry: [String: MetadataTerritory] = [:]
+        var byCountry: [MetadataTerritory.Identifier: MetadataTerritory] = [:]
         for item in territories {
             if item.mainCountryForCode {
                 byCode[item.countryCode, default: []].insert(item, at: 0)
             } else {
                 byCode[item.countryCode, default: []].append(item)
             }
-            byCountry[item.codeID] = item
+            byCountry[MetadataTerritory.Identifier(of: item)] = item
         }
         self.territories = territories
         self.territoriesByCode = byCode
@@ -46,8 +46,8 @@ extension MetadataManager {
         territoriesByCode[code]
     }
 
-    func filterTerritories(byCountry country: String) -> MetadataTerritory? {
-        territoriesByCountry[country.uppercased()]
+    func filterTerritories(byCountry country: MetadataTerritory.Identifier) -> MetadataTerritory? {
+        territoriesByCountry[country]
     }
 
     func mainTerritory(forCode code: UInt64) -> MetadataTerritory? {

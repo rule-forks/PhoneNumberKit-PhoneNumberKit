@@ -58,7 +58,7 @@ extension PartialFormatter {
     var regexManager: RegexManager { utility.regexManager }
 
     func updateMetadataForDefaultRegion() {
-        defaultMetadata = metadataManager.filterTerritories(byCountry: defaultRegion)
+        defaultMetadata = metadataManager.filterTerritories(byCountry: .init(matching: defaultRegion))
         currentMetadata = defaultMetadata
     }
 

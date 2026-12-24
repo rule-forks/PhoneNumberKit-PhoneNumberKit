@@ -21,15 +21,6 @@ struct ParseManager {
 }
 
 extension ParseManager {
-    struct Attempt {
-        var nationalNumber: String
-        var countryCode: UInt64
-        var numberString: String
-        var numberExtension: String?
-        var ignoreType: Bool
-        var ignorePrefixValidation: Bool
-    }
-
     func parse(
         _ numberString: String,
         withRegion region: String,
@@ -43,7 +34,7 @@ extension ParseManager {
             keepUnmapped: true
         )
         let numberExtension = parser.stripExtension(&nationalNumber).map(parser.normalizePhoneNumber)
-        guard let home = metadataManager.filterTerritories(byCountry: region) else {
+        guard let home = metadataManager.filterTerritories(byCountry: .init(matching: region)) else {
             throw PhoneNumberError.invalidCountryCode
         }
 
@@ -154,7 +145,7 @@ extension ParseManager {
         var type: PhoneNumberType = .unknown
         if !attempt.ignoreType, !attempt.ignorePrefixValidation {
             if let code = getRegionCode(of: value, countryCode: attempt.countryCode, leadingZero: leadingZero),
-                let found = metadataManager.filterTerritories(byCountry: code)
+                let found = metadataManager.filterTerritories(byCountry: .init(matching: code))
             {
                 region = found
             }
