@@ -39,11 +39,6 @@ import Testing
         }
     }
 
-    @Test func `metadata with a country code that is no number leaves no territories`() {
-        let json = #"{"phoneNumberMetadata": {"territories": {"territory": [{"id": "ZZ", "countryCode": "x"}]}}}"#
-        #expect(PhoneNumberUtility { Data(json.utf8) }.allCountries().isEmpty)
-    }
-
     @Test func `the national prefix pattern of the metadata keeps its doubled backslash`() {
         let utility = PhoneNumberUtility()
         #expect(utility.metadata(for: "AG")?.nationalPrefixForParsing == #"([457]\\d{6})$|1"#)

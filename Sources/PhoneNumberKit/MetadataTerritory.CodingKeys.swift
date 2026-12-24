@@ -38,12 +38,8 @@ extension MetadataTerritory {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         codeID = try container.decode(String.self, forKey: .codeID)
-        guard let code = UInt64(try container.decode(String.self, forKey: .countryCode)) else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .countryCode,
-                in: container,
-                debugDescription: "The country code is no number."
-            )
+        guard let text = try? container.decode(String.self, forKey: .countryCode), let code = UInt64(text) else {
+            preconditionFailure("The metadata of \(codeID) has no country code that is a number")
         }
         countryCode = code
         mainCountryForCode = container.decodeBoolString(forKey: .mainCountryForCode)

@@ -15,8 +15,6 @@ Code that is written against the original builds against this package when its m
 | `MetadataTerritory` and the other metadata types, `defaultMetadataCallback()` | the original's types and its file `PhoneNumberMetadata.json`, unchanged, so that the numbering plans are those of 5.1.1 (libphonenumber 9.0.46) and your own metadata still works |
 | `PhoneNumber`, its coding, and `PhoneNumberFormatter` (Apple platforms only) | the original's code |
 
-Metadata of your own whose country code is missing or no number stops the program in the original. Here it counts as metadata that cannot be read, which leaves no territories.
-
 ```swift
 // The original
 .package(url: "https://github.com/PhoneNumberKit/PhoneNumberKit", from: "5.1.1")
