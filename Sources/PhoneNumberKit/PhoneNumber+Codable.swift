@@ -144,7 +144,7 @@ func uncheckedSendable(_ value: Any) -> any Sendable {
 
 extension PhoneNumberDecodingStrategy {
 
-    public static var `default`: PhoneNumberEncodingStrategy {
+    public static var `default`: PhoneNumberDecodingStrategy {
         get { unsafe Settings.decoding }
         set { unsafe Settings.decoding = newValue }
     }
