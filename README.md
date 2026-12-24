@@ -1,119 +1,56 @@
-# PhoneNumberKit
+# PhoneNumberKit-PhoneNumberKit
 
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/PhoneNumberKit/PhoneNumberKit/pr.yml?branch=main&label=tests&style=for-the-badge)
+Building this package gives a work under the AGPL 3.0 (`LICENSE`) or under rule.codes' commercial licence, sold at https://rule.codes.
 
-Swift framework for parsing, formatting and validating international phone numbers.
-Inspired by Google's libphonenumber.
+A fork of `PhoneNumberKit/PhoneNumberKit`. Not affiliated with `PhoneNumberKit`.
 
-> **New home.** PhoneNumberKit is now maintained at
-> [github.com/PhoneNumberKit/PhoneNumberKit](https://github.com/PhoneNumberKit/PhoneNumberKit).
-> The original repository at `marmelroy/PhoneNumberKit` is frozen at `4.2.13`/`4.3.0` and no
-> longer receives metadata updates. If you are upgrading, see [MIGRATION.md](MIGRATION.md).
->
-> Looking for the `PhoneNumberTextField` and the country-code picker? Those UI components now
-> live in a separate package: **[PhoneNumberKitUI](https://github.com/PhoneNumberKit/PhoneNumberKitUI)**.
+The API of [PhoneNumberKit](https://github.com/PhoneNumberKit/PhoneNumberKit) 5.1.1, over rule.codes.
 
-## Features
+Code that is written against the original builds against this package when its manifest changes the lines below. The module is still `PhoneNumberKit`, and the original's own tests pass against it.
 
-|                  | Features                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------- |
-| :phone:          | Validate, normalize and extract the elements of any phone number string.                    |
-| :100:            | Simple Swift syntax and a lightweight readable codebase.                                     |
-| :checkered_flag: | Fast. 1000 parses -> ~0.4 seconds.                                                          |
-| :books:          | Best-in-class metadata from Google's libPhoneNumber project.                                |
-| :trophy:         | Fully tested to match the accuracy of Google's libPhoneNumber.                              |
-| :us:             | Convert country codes to country names and vice versa.                                       |
+| The original's name | What gives it here |
+|---|---|
+| The patterns of the metadata: which numbers are valid, of which type and region, and how each is grouped | `Google.Libphonenumber.Pattern` of rule.codes' [google-libphonenumber](https://github.com/rule-codes/google-libphonenumber). A pattern of your own metadata that needs a full regular expression goes to Foundation's `NSRegularExpression`, as in the original |
+| `PhoneNumberUtility`, `PartialFormatter` | the original's order of steps and its errors, over those patterns and the lock of rule.codes' [lock](https://github.com/rule-codes/lock) |
+| `MetadataTerritory` and the other metadata types, `defaultMetadataCallback()` | the original's types and its file `PhoneNumberMetadata.json`, unchanged, so that the numbering plans are those of 5.1.1 (libphonenumber 9.0.46) and your own metadata still works |
+| `PhoneNumber`, its coding, and `PhoneNumberFormatter` (Apple platforms only) | the original's code |
 
-## Installation
-
-PhoneNumberKit is distributed via the [Swift Package Manager](https://swift.org/package-manager/).
-
-Add it to your `Package.swift`:
+Metadata of your own whose country code is missing or no number stops the program in the original. Here it counts as metadata that cannot be read, which leaves no territories.
 
 ```swift
-dependencies: [
-    .package(url: "https://github.com/PhoneNumberKit/PhoneNumberKit", from: "5.0.0")
-]
+// The original
+.package(url: "https://github.com/PhoneNumberKit/PhoneNumberKit", from: "5.1.1")
+.product(name: "PhoneNumberKit", package: "PhoneNumberKit")
+
+// This fork
+.package(url: "https://github.com/rule-forks/PhoneNumberKit-PhoneNumberKit", branch: "main")
+.product(name: "PhoneNumberKit", package: "PhoneNumberKit-PhoneNumberKit")
 ```
 
-Or in Xcode: **File > Add Package Dependencies…** and enter
-`https://github.com/PhoneNumberKit/PhoneNumberKit`.
-
-## Usage
+On Apple platforms the manifest also declares at least version 27 for each platform it builds for, because this package does:
 
 ```swift
-import PhoneNumberKit
+platforms: [.macOS("27.0"), .iOS("27.0")]
 ```
 
-All interactions happen through a `PhoneNumberUtility` object. It is relatively expensive to
-allocate (it parses metadata into memory for its lifetime), so allocate it once and reuse it.
+SwiftPM names a package by the last part of its URL, so the `package:` name changes in every product the manifest takes from it. A target that takes the original by the name `"PhoneNumberKit"` alone also changes to `.product(…)` as above: SwiftPM accepts the short name only where the package has the product's name. The products `PhoneNumberKit-Static` and `PhoneNumberKit-Dynamic` change in the same way.
 
-```swift
-let phoneNumberUtility = PhoneNumberUtility()
+Where another dependency still takes the original, the root package also sets a mirror, with the original's URL exactly as that dependency writes it:
+
+```sh
+swift package config set-mirror --original https://github.com/PhoneNumberKit/PhoneNumberKit --mirror https://github.com/rule-forks/PhoneNumberKit-PhoneNumberKit
 ```
 
-Parse a string. The region is computed automatically but can be overridden. A hard type
-validation runs by default; it can be skipped with `ignoreType` for performance.
+This works for a dependency that writes `.product(name: "PhoneNumberKit", package: "PhoneNumberKit")`. Without a mirror SwiftPM refuses two packages with the same module.
 
-```swift
-do {
-    let phoneNumber = try phoneNumberUtility.parse("+33 6 89 017383")
-    let custom = try phoneNumberUtility.parse("+44 20 7031 3000", withRegion: "GB", ignoreType: true)
-} catch {
-    print("Generic parser error")
-}
-```
+Name the branch `main`: there are no version tags until rule.codes' packages have theirs. It builds with Swift 6.4 for Linux and for macOS, iOS, tvOS, watchOS and visionOS 27.
 
-For large batches, use the array parser (invalid numbers are dropped):
+The fork's own tests, in `Tests/PhoneNumberKit Adapter Tests`, cover what the original's tests do not reach: metadata of your own, coding settings, invisible characters and use on several threads.
 
-```swift
-let raw = ["0291 12345678", "+49 291 12345678", "04134 1234", "09123 12345"]
-let numbers = phoneNumberUtility.parse(raw)
-let numbersDE = phoneNumberUtility.parse(raw, withRegion: "DE", ignoreType: true)
-```
-
-`PhoneNumber` is an immutable struct:
-
-```swift
-phoneNumber.numberString
-phoneNumber.countryCode
-phoneNumber.nationalNumber
-phoneNumber.numberExtension
-phoneNumber.type // e.g. .mobile or .fixedLine
-```
-
-Formatting:
-
-```swift
-phoneNumberUtility.format(phoneNumber, toType: .e164)          // +61236618300
-phoneNumberUtility.format(phoneNumber, toType: .international)  // +61 2 3661 8300
-phoneNumberUtility.format(phoneNumber, toType: .national)      // (02) 3661 8300
-```
-
-Country/dialing-code queries:
-
-```swift
-phoneNumberUtility.countries(withCode: 33)
-phoneNumberUtility.countryCode(for: "FR")
-```
-
-As-you-type formatting without UIKit:
-
-```swift
-PartialFormatter().formatPartial("+336895555") // +33 6 89 55 55
-```
-
-## UI components
-
-`PhoneNumberTextField` and the customizable country-code picker now live in
-**[PhoneNumberKitUI](https://github.com/PhoneNumberKit/PhoneNumberKitUI)** (iOS only).
-
-## Acknowledgements
-
-PhoneNumberKit was originally created by **Roy Marmelstein** and stewarded for years. It is
-currently maintained by **Bruno Guidolim** and contributors under the PhoneNumberKit
-organization. Metadata is sourced from Google's [libphonenumber](https://github.com/google/libphonenumber).
+No rule.codes package depends on this one.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+This package's own code is under AGPL 3.0 only, in `LICENSE`. rule.codes sells a commercial licence for it at https://rule.codes. The names, the tests and the code marked above as the original's are Roy Marmelstein's, Bruno Guidolim's and the contributors', under the MIT licence in `LICENSE-MIT`. Each file that comes from the original keeps its header.
+
+`Sources/PhoneNumberKit/Resources/PhoneNumberMetadata.json` is the original's conversion of `PhoneNumberMetadata.xml` of [google/libphonenumber](https://github.com/google/libphonenumber) 9.0.46, Copyright (C) 2009 The Libphonenumber Authors, under the Apache License 2.0 in `LICENSE-APACHE`. This package is not affiliated with Google.
