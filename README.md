@@ -45,6 +45,8 @@ Name the branch `main`: there are no version tags until rule.codes' packages hav
 
 The fork's own tests, in `Tests/PhoneNumberKit Adapter Tests`, cover what the original's tests do not reach: metadata of your own, coding settings, invisible characters and use on several threads.
 
+The program in `Tests/Same Input` gives the original and this package the same numbers, made from a seed, and compares what comes out and what it costs: `rule codes fork input`.
+
 No rule.codes package depends on this one.
 
 ## License
