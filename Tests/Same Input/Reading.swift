@@ -120,16 +120,14 @@ enum Reading {
         return lines.joined(separator: "\n")
     }
 
-    static func field(_ input: Input) -> String {
-        #if canImport(ObjectiveC)
+    #if canImport(ObjectiveC)
+        static func field(_ input: Input) -> String {
             let formatter = PhoneNumberFormatter(utility: utility, defaultRegion: input.region, withPrefix: input.withPrefix)
             var lines = [formatter.string(for: input.text) ?? "none", formatter.currentRegion]
             if let number = try? utility.parse(input.text, withRegion: input.region) {
                 lines.append(formatter.string(for: number) ?? "none")
             }
             return lines.joined(separator: "\n")
-        #else
-            return "Apple platforms only"
-        #endif
-    }
+        }
+    #endif
 }
