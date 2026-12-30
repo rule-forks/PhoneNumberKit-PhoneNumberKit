@@ -1,8 +1,8 @@
 # PhoneNumberKit-PhoneNumberKit
 
-Building this package gives a work under the AGPL 3.0 (`LICENSE`) or under rule.codes' commercial licence, sold at https://rule.codes.
+A fork of [PhoneNumberKit/PhoneNumberKit](https://github.com/PhoneNumberKit/PhoneNumberKit) 5.1.1: its API over rule.codes' packages. Not affiliated with PhoneNumberKit.
 
-A fork of `PhoneNumberKit/PhoneNumberKit`. Not affiliated with `PhoneNumberKit`.
+The original is the work of PhoneNumberKit, under the MIT licence, and is available at the link above. Its code in this fork keeps that licence and its notice (`LICENSE-MIT`). A part of it is under the Apache 2.0 licence (`LICENSE-APACHE`). rule.codes' own code is under the AGPL 3.0 only, so the package as a whole is under the AGPL 3.0 (`LICENSE`), or under the [commercial licence](https://rule.codes/licence), which is not on sale yet.
 
 The API of [PhoneNumberKit](https://github.com/PhoneNumberKit/PhoneNumberKit) 5.1.1, over rule.codes.
 
@@ -51,8 +51,14 @@ The program in `Tests/Same Input` gives the original and this package the same n
 
 No rule.codes package depends on this one.
 
-## License
+## Notice
 
-This package's own code is under AGPL 3.0 only, in `LICENSE`. rule.codes sells a commercial licence for it at https://rule.codes. The names, the tests and the code marked above as the original's are Roy Marmelstein's, Bruno Guidolim's and the contributors', under the MIT licence in `LICENSE-MIT`. Each file that comes from the original keeps its header.
+The names, the tests and the code marked above as the original's are Roy Marmelstein's, Bruno Guidolim's and the contributors', under the MIT licence in `LICENSE-MIT`. Each file that comes from the original keeps its header.
 
 `Sources/PhoneNumberKit/Resources/PhoneNumberMetadata.json` is the original's conversion of `PhoneNumberMetadata.xml` of [google/libphonenumber](https://github.com/google/libphonenumber) 9.0.46, Copyright (C) 2009 The Libphonenumber Authors, under the Apache License 2.0 in `LICENSE-APACHE`. This package is not affiliated with Google.
+
+## License
+
+- rule.codes' own code: the AGPL 3.0 only (`LICENSE`), or the [commercial licence](https://rule.codes/licence), which is not on sale yet.
+- The original's code: the MIT licence (`LICENSE-MIT`).
+- A part of the original: the Apache 2.0 licence (`LICENSE-APACHE`).
